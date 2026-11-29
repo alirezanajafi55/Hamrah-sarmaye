@@ -4,10 +4,11 @@ name: Build Android APK from ZIP
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'HamrahSarmaye_v0.3.7_corrected_source.zip'
     branches:
       - main
+    paths:
+      - 'HamrahSarmaye_v0.3.7_corrected_source.zip'
+      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: read
@@ -24,19 +25,48 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           ZIP_FILE="HamrahSarmaye_v0.3.7_corrected_source.zip"
-          test -f "$ZIP_FILE"
+
+          echo "Checking source ZIP..."
+          ls -lh
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ERROR: Source ZIP not found: $ZIP_FILE"
+            exit 1
+          fi
+
           unzip -t "$ZIP_FILE"
 
       - name: Extract corrected source
         shell: bash
         run: |
           set -euo pipefail
-          unzip -o "HamrahSarmaye_v0.3.7_corrected_source.zip" \
-            -x '.github/*' \
-            -d .
-          test -f settings.gradle.kts
-          test -f app/build.gradle.kts
+
+          ZIP_FILE="HamrahSarmaye_v0.3.7_corrected_source.zip"
+
+          mkdir -p source
+          unzip -q "$ZIP_FILE" -d source
+
+          echo "Searching for Android project..."
+
+          PROJECT_DIR="$(find source -name settings.gradle.kts -printf '%h\n' | head -n 1)"
+
+          if [ -z "$PROJECT_DIR" ]; then
+            PROJECT_DIR="$(find source -name settings.gradle -printf '%h\n' | head -n 1)"
+          fi
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: Android Gradle project not found in ZIP"
+            exit 1
+          fi
+
+          echo "Project directory: $PROJECT_DIR"
+
+          cp -a "$PROJECT_DIR"/. .
+
+          test -f settings.gradle.kts || test -f settings.gradle
+          test -f app/build.gradle.kts || test -f app/build.gradle
           test -f app/src/main/AndroidManifest.xml
 
       - name: Set up Java 17
@@ -45,37 +75,34 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Configure Android SDK
-        shell: bash
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
         run: |
-          set -euo pipefail
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          test -d "$SDK_ROOT/cmdline-tools"
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-          test -n "$SDKMANAGER"
-          chmod +x "$SDKMANAGER"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      - name: Verify project
+      - name: Build Android APK
         run: |
-          find app/src/main/java -name '*.kt' -print
+          gradle --no-daemon --stacktrace assembleDebug
 
-      - name: Build APK
-        env:
-          GLOBAL_ASSET_REGISTRY_URL: ${{ vars.GLOBAL_ASSET_REGISTRY_URL }}
+      - name: Verify APK
+        shell: bash
         run: |
-          gradle --no-daemon --stacktrace \
-            -PGLOBAL_ASSET_REGISTRY_URL="$GLOBAL_ASSET_REGISTRY_URL" \
-            assembleDebug
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK was not generated"
+            exit 1
+          fi
+
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
