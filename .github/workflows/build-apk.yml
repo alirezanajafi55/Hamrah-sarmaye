@@ -1,149 +1,42 @@
 
-name: Build Android APK from ZIP
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
 
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - 'HamrahSarmaye_v0.3.7_corrected_source.zip'
-      - '.github/workflows/build-apk.yml'
+val globalAssetRegistryUrl =
+    providers.gradleProperty("GLOBAL_ASSET_REGISTRY_URL").orElse("").get()
 
-permissions:
-  contents: read
+android {
+    namespace = "com.hamrahsarmaye.app"
+    compileSdk = 35
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+    buildFeatures {
+        buildConfig = true
+    }
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+    defaultConfig {
+        buildConfigField(
+            "String",
+            "GLOBAL_ASSET_REGISTRY_URL",
+            "\"${globalAssetRegistryUrl}\""
+        )
 
-      - name: Check source ZIP
-        shell: bash
-        run: |
-          set -euo pipefail
+        applicationId = "com.hamrahsarmaye.app"
+        minSdk = 23
+        targetSdk = 35
+        versionCode = 13
+        versionName = "0.3.7-dev"
+    }
 
-          ZIP_FILE="HamrahSarmaye_v0.3.7_corrected_source.zip"
+    // هماهنگ‌سازی نسخه Java با Kotlin
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
 
-          if [ ! -f "$ZIP_FILE" ]; then
-            echo "ERROR: Source ZIP not found: $ZIP_FILE"
-            ls -lah
-            exit 1
-          fi
-
-          unzip -t "$ZIP_FILE"
-
-      - name: Extract corrected source
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          mkdir -p source
-          unzip -q "HamrahSarmaye_v0.3.7_corrected_source.zip" -d source
-
-          PROJECT_DIR="$(find source -name settings.gradle.kts -printf '%h\n' | head -n 1)"
-
-          if [ -z "$PROJECT_DIR" ]; then
-            PROJECT_DIR="$(find source -name settings.gradle -printf '%h\n' | head -n 1)"
-          fi
-
-          if [ -z "$PROJECT_DIR" ]; then
-            echo "ERROR: Gradle project not found in ZIP"
-            exit 1
-          fi
-
-          echo "Project directory: $PROJECT_DIR"
-
-          cp -a "$PROJECT_DIR"/. .
-
-          test -f app/src/main/AndroidManifest.xml
-          test -f app/build.gradle.kts || test -f app/build.gradle
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Configure Android SDK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          SDK_ROOT="/usr/local/lib/android/sdk"
-
-          if [ ! -d "$SDK_ROOT/cmdline-tools" ]; then
-            echo "ERROR: Android SDK not found"
-            exit 1
-          fi
-
-          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-
-          if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
-            exit 1
-          fi
-
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-
-          "$SDKMANAGER" --install \
-            "platform-tools" \
-            "platforms;android-35" \
-            "build-tools;35.0.0"
-
-      - name: Set up Gradle 8.9
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Check Android project
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          echo "Java version:"
-          java -version
-
-          echo "Android SDK:"
-          echo "$ANDROID_HOME"
-
-          echo "Project files:"
-          ls -lah
-          ls -lah app
-
-      - name: Build Android APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          gradle --no-daemon --stacktrace assembleDebug
-
-      - name: Verify APK
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          APK="app/build/outputs/apk/debug/app-debug.apk"
-
-          if [ ! -s "$APK" ]; then
-            echo "ERROR: APK missing or empty"
-            exit 1
-          fi
-
-          ls -lh "$APK"
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: hamrah-sarmaye-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+    // تنظیم خروجی JVM برای Kotlin
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+}
