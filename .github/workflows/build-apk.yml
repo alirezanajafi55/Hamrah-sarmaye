@@ -1,4 +1,5 @@
-name: Build Android APK 0.3.7
+
+name: Build Android APK
 
 on:
   workflow_dispatch:
@@ -11,9 +12,9 @@ permissions:
 
 jobs:
   build:
-    name: Build Hamrah Sarmaye 0.3.7
+    name: Build APK
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -31,49 +32,40 @@ jobs:
           packages: |
             platform-tools
 
-      - name: Extract version 0.3.8 source
+      - name: Extract source and detect Gradle
         id: project
         shell: bash
         run: |
           set -euo pipefail
 
-          SOURCE_ZIP="Hamrah-Sarmaye-0.3.8-Complete.zip"
+          SOURCE_ZIP="hamrah_sarmaye_v0.3.7_source_root_fixed.zip"
 
           if [ ! -f "$SOURCE_ZIP" ]; then
             echo "::error::Source ZIP not found: $SOURCE_ZIP"
-            ls -lh
+            ls -lh *.zip || true
             exit 1
           fi
 
           mkdir -p source
           unzip -q "$SOURCE_ZIP" -d source
 
-          PROJECT_DIR="source"
+          PROJECT_DIR="$(find source -type f \( -name settings.gradle -o -name settings.gradle.kts \) -printf '%h\n' | head -1)"
 
-          if [ ! -f "$PROJECT_DIR/settings.gradle.kts" ] && \
-             [ ! -f "$PROJECT_DIR/settings.gradle" ]; then
-            echo "::error::Gradle settings file not found in ZIP root"
-            find source -maxdepth 4 -type f
-            exit 1
-          fi
-
-          if [ ! -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml" ]; then
-            echo "::error::AndroidManifest.xml not found"
-            exit 1
-          fi
-
-          if [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ] && \
-             [ ! -f "$PROJECT_DIR/app/build.gradle" ]; then
-            echo "::error::App Gradle file not found"
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "::error::Gradle settings file not found"
+            find source -maxdepth 5 -type f
             exit 1
           fi
 
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          export PROJECT_DIR
+
+          echo "Project directory: $PROJECT_DIR"
 
           python3 - <<'PY'
           import os, re, glob, sys
 
-          root = "source"
+          root = os.environ["PROJECT_DIR"]
           files = []
 
           for pattern in ("**/*.gradle", "**/*.gradle.kts", "**/*.toml"):
@@ -161,15 +153,10 @@ jobs:
         run: |
           set -euo pipefail
 
-          test -f "$PROJECT_DIR/settings.gradle.kts" || \
-            test -f "$PROJECT_DIR/settings.gradle"
-
           test -f "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          test -f "$PROJECT_DIR/app/build.gradle.kts" || test -f "$PROJECT_DIR/app/build.gradle"
 
-          test -f "$PROJECT_DIR/app/build.gradle.kts" || \
-            test -f "$PROJECT_DIR/app/build.gradle"
-
-          echo "Version 0.3.8 Android project structure verified."
+          echo "Android project structure verified."
 
       - name: Build debug APK
         working-directory: ${{ env.PROJECT_DIR }}
@@ -188,6 +175,8 @@ jobs:
 
           APK_PATH="$PROJECT_DIR/app/build/outputs/apk/debug"
 
+          find "$APK_PATH" -maxdepth 1 -type f -name "*.apk" -print
+
           APK_FILE="$(find "$APK_PATH" -maxdepth 1 -type f -name "*.apk" | head -1)"
 
           if [ -z "$APK_FILE" ]; then
@@ -201,7 +190,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: hamrah-sarmaye-v0.3.8-debug-apk
+          name: hamrah-sarmaye-v0.3.7-debug-apk
           path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
