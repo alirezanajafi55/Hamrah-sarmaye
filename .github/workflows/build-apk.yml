@@ -25,7 +25,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
@@ -138,7 +138,6 @@ jobs:
               | base64 --decode > "$HOME/.android/debug.keystore"
 
             test -s "$HOME/.android/debug.keystore"
-
             chmod 600 "$HOME/.android/debug.keystore"
 
             echo "Persistent debug key restored."
@@ -229,6 +228,27 @@ jobs:
           sha256sum "$APK"
           ls -lh "$APK"
 
+      - name: Enable KVM or allow software emulation
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+              | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+
+            sudo udevadm control --reload-rules || true
+            sudo udevadm trigger --name-match=kvm || true
+            sudo chmod 666 /dev/kvm || true
+          fi
+
+          if [ -e /dev/kvm ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+            echo "KVM is available and accessible."
+          else
+            echo "ANDROID_I_WANT_MY_TCG=yes" >> "$GITHUB_ENV"
+            echo "::warning::KVM is unavailable. Allowing slow software emulation."
+          fi
+
       - name: Install and launch on Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -236,29 +256,30 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_2
-          emulator-boot-timeout: 600
+          emulator-boot-timeout: 900
+          disable-linux-hw-accel: auto
           script: |
-            set -euxo pipefail
-
-            APK="app/build/outputs/apk/debug/app-debug.apk"
-
             adb wait-for-device
-
             adb shell getprop ro.build.version.sdk
-
-            adb install "$APK"
-
-            adb shell monkey \
-              -p com.hamrahsarmaye.app 1
-
+            adb install "$GITHUB_WORKSPACE/app/build/outputs/apk/debug/app-debug.apk"
+            adb shell monkey -p com.hamrahsarmaye.app 1
             sleep 10
-
             adb shell pm path com.hamrahsarmaye.app
+            adb shell dumpsys package com.hamrahsarmaye.app | grep -E "versionCode=|versionName=|targetSdk="
+            adb logcat -d -t 5000 > "$GITHUB_WORKSPACE/emulator-install-logcat.txt"
 
-            adb shell dumpsys package com.hamrahsarmaye.app \
-              | grep -E "versionCode=|versionName=|targetSdk="
+      - name: Collect emulator diagnostics
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set +e
 
-            adb logcat -d -t 5000 > emulator-install-logcat.txt
+          adb devices -l > emulator-devices.txt 2>&1
+
+          if adb devices | grep -q "emulator-5554.*device"; then
+            adb -s emulator-5554 logcat -d -t 5000 \
+              > emulator-install-logcat.txt 2>&1
+          fi
 
       - name: Upload APK and diagnostic reports
         if: ${{ always() }}
@@ -270,5 +291,6 @@ jobs:
             apk-signature-report.txt
             apk-badging-report.txt
             emulator-install-logcat.txt
+            emulator-devices.txt
           if-no-files-found: warn
           retention-days: 14
