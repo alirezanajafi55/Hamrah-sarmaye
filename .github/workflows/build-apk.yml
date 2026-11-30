@@ -15,6 +15,7 @@ on:
     paths:
       - "*.zip"
       - "*.jpg"
+      - "*.png"
       - ".github/workflows/build-apk.yml"
 
 permissions:
@@ -38,7 +39,7 @@ jobs:
 
           test -s "$SOURCE_ARCHIVE"
           test -s "Logopit_1795673552004.jpg"
-          test -s "Polish_۲۰۲۶۱۱۲۶_۱۳۲۳۴۹۳۵۷.jpg"
+          test -s "Polish_۲۰۲۶۱۱۳۰_۱۵۰۱۵۲۵۴۰.png"
 
           echo "SOURCE_ARCHIVE=$SOURCE_ARCHIVE" >> "$GITHUB_ENV"
 
@@ -47,7 +48,7 @@ jobs:
 
           echo "Logo file SHA-256:"
           sha256sum "Logopit_1795673552004.jpg" \
-            "Polish_۲۰۲۶۱۱۲۶_۱۳۲۳۴۹۳۵۷.jpg"
+            "Polish_۲۰۲۶۱۱۳۰_۱۵۰۱۵۲۵۴۰.png"
 
           echo "Archive contents:"
           unzip -l "$SOURCE_ARCHIVE" | grep -E \
@@ -136,7 +137,7 @@ jobs:
           set -euo pipefail
 
           APP_LOGO="app/src/main/res/drawable-nodpi/app_logo.jpg"
-          ICON_SOURCE="Polish_۲۰۲۶۱۱۲۶_۱۳۲۳۴۹۳۵۷.jpg"
+          ICON_SOURCE="Polish_۲۰۲۶۱۱۳۰_۱۵۰۱۵۲۵۴۰.png"
 
           mkdir -p app/src/main/res/drawable-nodpi
 
